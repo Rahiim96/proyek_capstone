@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <title>Sequence Diagram - Pusat Sembako</title>
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { 
+      font-family: 'Segoe UI', Arial, sans-serif; 
+      background: #fff; 
+      padding: 20px;
+    }
+    h1 { 
+      text-align: center; 
+      font-size: 16px; 
+      margin-bottom: 20px;
+      color: #333;
+    }
+    .diagram-container {
+      page-break-inside: avoid;
+      margin-bottom: 30px;
+      border: 1px solid #ddd;
+      padding: 10px;
+      background: #fff;
+    }
+    .diagram-title {
+      font-size: 13px;
+      font-weight: bold;
+      margin-bottom: 8px;
+      color: #222;
+      text-align: center;
+      background: #f5f5f5;
+      padding: 6px;
+      border-radius: 4px;
+    }
+    .mermaid {
+      display: flex;
+      justify-content: center;
+    }
+    .mermaid svg {
+      max-width: 700px !important;
+      height: auto !important;
+    }
+    @media print {
+      .diagram-container { page-break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+
+<h1>Sequence Diagram — Sistem Informasi Penjualan Toko Sembako (Pusat Sembako)</h1>
+
+<!-- 1. LOGIN -->
+<div class="diagram-container">
+  <div class="diagram-title">1. Sequence Diagram: Login (UC-01)</div>
+  <pre class="mermaid">
+sequenceDiagram
+    actor U as Pengguna
+    participant B as Browser
+    participant A as API
+    participant D as Database
+
+    U->>B: Buka /login
+    B->>U: Form login
+    U->>B: Input username & password
+    U->>B: Klik "Masuk"
+    B->>A: POST /api/auth/login
+    A->>D: SELECT * FROM users
+
+    alt Kredensial Valid
+        D-->>A: User data
+        A->>A: Generate JWT
+        A-->>B: 200 OK {token, role}
+        B->>B: Simpan token
+        B->>U: Redirect /dashboard
+    else Kredensial Invalid
+        D-->>A: Not found
+        A-->>B: 401 Unauthorized
+        B->>U: Tampilkan error
+    else Akun Suspend
+        D-->>A: status: suspended
+        A-->>B: 403 Forbidden
+        B->>U: Akun dibekukan
+    end
+  </pre>
+</div>
+
+<!-- 2. TAMBAH BARANG -->
+<div class="diagram-container">
+  <div class="diagram-title">2. Sequence Diagram: Tambah Barang Baru (UC-07)</div>
+  <pre class="mermaid">
+sequenceDiagram
+    actor Ad as Admin
+    participant B as Browser
+    participant A as API
+    participant D as Database
+
+    Ad->>B: Navigasi /data-barang
+    B->>A: GET /api/barang
+    A->>D: SELECT * FROM barang
+    D-->>A: Daftar barang
+    A-->>B: 200 OK
+    B->>Ad: Tampilkan tabel
+
+    Ad->>B: Klik "Add New Item"
+    B->>Ad: Form tambah barang
+    Ad->>B: Isi form & Simpan
+    B->>B: Validasi client
+
+    alt Validasi Gagal
+        B->>Ad: Error validasi
+    else Validasi Sukses
+        B->>A: POST /api/barang
+        A->>D: Cek SKU duplikat
+
+        alt SKU Ada
+            D-->>A: Count > 0
+            A-->>B: 409 Conflict
+            B->>Ad: SKU duplikat
+        else SKU Unik
+            A->>D: INSERT INTO barang
+            D-->>A: Success
+            A-->>B: 201 Created
+            B->>Ad: Berhasil ditambah
+        end
+    end
+  </pre>
+</div>
+
+<!-- 3. TRANSAKSI -->
+<div class="diagram-container">
+  <div class="diagram-title">3. Sequence Diagram: Transaksi Penjualan (UC-12)</div>
+  <pre class="mermaid">
+sequenceDiagram
+    actor K as Kasir
+    participant B as Browser
+    participant A as API
+    participant D as Database
+    participant P as Printer
+
+    K->>B: Navigasi /transaksi
+    B->>K: Halaman POS
+
+    loop Tambah Item
+        K->>B: Scan barcode/SKU
+        B->>A: GET /api/barang?sku=
+        A->>D: SELECT WHERE sku=?
+        alt Ditemukan
+            D-->>A: Data barang
+            A-->>B: 200 OK
+            B->>B: Tambah keranjang
+            B->>K: Update tampilan
+        else Tidak Ada
+            A-->>B: 404
+            B->>K: Barang tidak ada
+        end
+    end
+
+    K->>B: Atur qty & pilih bayar
+    K->>B: Selesaikan Transaksi
+    B->>A: POST /api/transaksi
+    A->>D: INSERT & UPDATE stok
+
+    alt Stok Cukup
+        D-->>A: Committed
+        A-->>B: 201 Created
+        B->>K: Transaksi berhasil
+        opt Cetak Struk
+            K->>B: Cetak
+            B->>P: Data struk
+        end
+    else Stok Kurang
+        D-->>A: ROLLBACK
+        A-->>B: 400 Error
+        B->>K: Stok tidak cukup
+    end
+  </pre>
+</div>
+
+<!-- 4. LAPORAN -->
+<div class="diagram-container">
+  <div class="diagram-title">4. Sequence Diagram: Laporan Penjualan (UC-21, UC-26)</div>
+  <pre class="mermaid">
+sequenceDiagram
+    actor Ad as Admin
+    participant B as Browser
+    participant A as API
+    participant D as Database
+
+    Ad->>B: Navigasi /laporan
+    B->>A: GET /api/laporan/summary
+    A->>D: Query SUM, COUNT, AVG, GROUP BY
+    D-->>A: Aggregated data
+    A-->>B: 200 OK
+    B->>Ad: Dashboard laporan
+
+    opt Filter Status
+        Ad->>B: Klik Sukses/Pending
+        B->>A: GET ?status=sukses
+        A->>D: SELECT WHERE status=
+        D-->>A: Filtered data
+        A-->>B: 200 OK
+        B->>Ad: Update tabel
+    end
+
+    opt Unduh Laporan
+        Ad->>B: Klik "Unduh"
+        B->>A: GET /export?format=pdf
+        A->>D: Query all data
+        D-->>A: Complete dataset
+        A->>A: Generate PDF
+        A-->>B: File binary
+        B->>Ad: Download file
+    end
+  </pre>
+</div>
+
+<!-- 5. TAMBAH PENGGUNA -->
+<div class="diagram-container">
+  <div class="diagram-title">5. Sequence Diagram: Tambah Pengguna Baru (UC-28)</div>
+  <pre class="mermaid">
+sequenceDiagram
+    actor SA as Super Admin
+    participant B as Browser
+    participant A as API
+    participant D as Database
+
+    SA->>B: Navigasi /pengguna
+    B->>A: GET /api/pengguna
+    A->>D: SELECT * FROM users
+    D-->>A: Daftar pengguna
+    A-->>B: 200 OK
+    B->>SA: Halaman + statistik
+
+    SA->>B: Klik "Tambah Pengguna"
+    B->>SA: Modal form
+    SA->>B: Isi form & Simpan
+    B->>B: Validasi form
+
+    alt Validasi Gagal
+        B->>SA: Error validasi
+    else Validasi Sukses
+        B->>A: POST /api/pengguna
+        A->>D: Cek email duplikat
+
+        alt Email Ada
+            D-->>A: Count > 0
+            A-->>B: 409 Conflict
+            B->>SA: Email duplikat
+        else Email Unik
+            A->>A: Hash password
+            A->>D: INSERT INTO users
+            D-->>A: Success
+            A-->>B: 201 Created
+            B->>SA: Sukses + tutup modal
+        end
+    end
+  </pre>
+</div>
+
+<!-- 6. EDIT BARANG -->
+<div class="diagram-container">
+  <div class="diagram-title">6. Sequence Diagram: Edit Data Barang (UC-08)</div>
+  <pre class="mermaid">
+sequenceDiagram
+    actor Ad as Admin
+    participant B as Browser
+    participant A as API
+    participant D as Database
+
+    Ad->>B: Klik Edit pada barang
+    B->>A: GET /api/barang/{id}
+    A->>D: SELECT WHERE id=?
+    D-->>A: Detail barang
+    A-->>B: 200 OK
+    B->>Ad: Form edit terisi data
+
+    Ad->>B: Ubah field & Klik Update
+    B->>B: Validasi
+    B->>A: PUT /api/barang/{id}
+    A->>D: UPDATE barang SET...
+    D-->>A: Success
+    A-->>B: 200 OK
+    B->>B: Update tabel
+    B->>Ad: Barang diperbarui
+  </pre>
+</div>
+
+<!-- 7. LOGOUT -->
+<div class="diagram-container">
+  <div class="diagram-title">7. Sequence Diagram: Logout (UC-02)</div>
+  <pre class="mermaid">
+sequenceDiagram
+    actor U as Pengguna
+    participant B as Browser
+    participant A as API
+    participant D as Database
+
+    U->>B: Klik "Keluar" di Sidebar
+    B->>A: POST /api/auth/logout
+    A->>D: UPDATE status_online=false
+    A->>A: Invalidate JWT
+    D-->>A: Success
+    A-->>B: 200 OK
+    B->>B: Hapus token & clear state
+    B->>U: Redirect /login
+  </pre>
+</div>
+
+<script>
+  mermaid.initialize({ 
+    startOnLoad: true, 
+    theme: 'default',
+    sequence: {
+      width: 120,
+      height: 30,
+      boxMargin: 5,
+      boxTextMargin: 3,
+      noteMargin: 5,
+      messageMargin: 25,
+      mirrorActors: false,
+      actorFontSize: 11,
+      messageFontSize: 10,
+      noteFontSize: 10,
+      wrap: true,
+      useMaxWidth: true
+    },
+    themeVariables: {
+      fontSize: '11px',
+      fontFamily: 'Segoe UI, Arial, sans-serif'
+    }
+  });
+</script>
+
+</body>
+</html>
